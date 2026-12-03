@@ -1,0 +1,14 @@
+[build-system]
+requires = []
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lab-reagent-synonym"
+version = "0.1.0"
+description = "Laboratory chemical reagent synonym expansion, purity grading, and hazmat-aware search backend"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+lab-reagent-synonym = "lab_reagent_synonym.cli:main"

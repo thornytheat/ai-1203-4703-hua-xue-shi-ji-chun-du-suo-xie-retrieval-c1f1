@@ -1,0 +1,46 @@
+{
+  "description": "脏输入与退化边界测试集合：全半角下标错位、前导零CAS、同义环、越权危化与OOD噪声",
+  "queries": [
+    {
+      "case": "fullwidth_subscript_leading_zero",
+      "applicant_role": "L2_LAB_STAFF",
+      "query_text": "🧪 Ｈ₂ＳＯ₄（优级纯） CAS:07664-93-9 货号000304",
+      "requested_volume_ml": 500,
+      "required_grade": "GR"
+    },
+    {
+      "case": "unauthorized_highly_toxic",
+      "applicant_role": "L1_STUDENT",
+      "query_text": "山奈 NaCN 00143-33-9 AR",
+      "requested_volume_ml": 100,
+      "required_grade": "AR"
+    },
+    {
+      "case": "ood_noise_query",
+      "applicant_role": "L2_LAB_STAFF",
+      "query_text": "食堂周三午饭红烧排骨窗口预约",
+      "requested_volume_ml": 100,
+      "required_grade": ""
+    }
+  ],
+  "cyclic_alias_edges": [
+    {
+      "source": "醚醇混液",
+      "target": "乙醚替代液",
+      "relation": "SYNONYM",
+      "weight": 0.9
+    },
+    {
+      "source": "乙醚替代液",
+      "target": "快干溶剂X",
+      "relation": "SYNONYM",
+      "weight": 0.9
+    },
+    {
+      "source": "快干溶剂X",
+      "target": "醚醇混液",
+      "relation": "SYNONYM",
+      "weight": 0.9
+    }
+  ]
+}

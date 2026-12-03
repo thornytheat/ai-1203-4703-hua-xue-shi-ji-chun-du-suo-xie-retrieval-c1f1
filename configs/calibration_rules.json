@@ -1,0 +1,14 @@
+{
+  "rrf_k": 45.0,
+  "channel_weights": {
+    "lexical": 0.42,
+    "cas_exact": 0.35,
+    "purity_compat": 0.23
+  },
+  "position_propensity_decay": 0.86,
+  "temperature": 1.85,
+  "ood_energy_threshold": 0.42,
+  "min_coverage_for_in_domain": 0.18,
+  "hop_decay_base": 0.84,
+  "top_k_default": 8
+}

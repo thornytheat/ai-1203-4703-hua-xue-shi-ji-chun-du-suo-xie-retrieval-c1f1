@@ -1,0 +1,183 @@
+[
+  {
+    "sku_code": "000108",
+    "cas_number": "00064-17-5",
+    "canonical_name": "乙醇",
+    "english_name": "Ethanol",
+    "formula": "C2H5OH",
+    "purity_grade": "AR",
+    "purity_pct": 99.7,
+    "hazmat_tier": "FLAMMABLE",
+    "pack_volume_ml": 500,
+    "stock_bottles": 42,
+    "aliases": [
+      "无水乙醇",
+      "EtOH",
+      "酒精",
+      "无水酒精"
+    ],
+    "historical_pos": 1
+  },
+  {
+    "sku_code": "000109",
+    "cas_number": "00064-17-5",
+    "canonical_name": "乙醇",
+    "english_name": "Ethanol HPLC",
+    "formula": "C2H5OH",
+    "purity_grade": "HPLC",
+    "purity_pct": 99.9,
+    "hazmat_tier": "FLAMMABLE",
+    "pack_volume_ml": 4000,
+    "stock_bottles": 11,
+    "aliases": [
+      "色谱纯乙醇",
+      "EtOH",
+      "无水乙醇"
+    ],
+    "historical_pos": 4
+  },
+  {
+    "sku_code": "000215",
+    "cas_number": "00067-64-1",
+    "canonical_name": "丙酮",
+    "english_name": "Acetone",
+    "formula": "CH3COCH3",
+    "purity_grade": "AR",
+    "purity_pct": 99.5,
+    "hazmat_tier": "PRECURSOR_CAT3",
+    "pack_volume_ml": 500,
+    "stock_bottles": 18,
+    "aliases": [
+      "二甲基酮",
+      "ACE",
+      "阿西酮"
+    ],
+    "historical_pos": 2
+  },
+  {
+    "sku_code": "000304",
+    "cas_number": "07664-93-9",
+    "canonical_name": "硫酸",
+    "english_name": "Sulfuric Acid",
+    "formula": "H2SO4",
+    "purity_grade": "GR",
+    "purity_pct": 98.0,
+    "hazmat_tier": "PRECURSOR_CAT3",
+    "pack_volume_ml": 500,
+    "stock_bottles": 9,
+    "aliases": [
+      "浓硫酸",
+      "H2SO4",
+      "优级纯硫酸"
+    ],
+    "historical_pos": 3
+  },
+  {
+    "sku_code": "000412",
+    "cas_number": "00075-05-8",
+    "canonical_name": "乙腈",
+    "english_name": "Acetonitrile",
+    "formula": "CH3CN",
+    "purity_grade": "HPLC",
+    "purity_pct": 99.95,
+    "hazmat_tier": "FLAMMABLE",
+    "pack_volume_ml": 4000,
+    "stock_bottles": 26,
+    "aliases": [
+      "ACN",
+      "MeCN",
+      "甲基氰",
+      "色谱乙腈"
+    ],
+    "historical_pos": 5
+  },
+  {
+    "sku_code": "000520",
+    "cas_number": "07697-37-2",
+    "canonical_name": "硝酸",
+    "english_name": "Nitric Acid",
+    "formula": "HNO3",
+    "purity_grade": "GR",
+    "purity_pct": 68.0,
+    "hazmat_tier": "EXPLOSIVE_PRECURSOR",
+    "pack_volume_ml": 500,
+    "stock_bottles": 6,
+    "aliases": [
+      "浓硝酸",
+      "HNO3",
+      "硝镪水"
+    ],
+    "historical_pos": 6
+  },
+  {
+    "sku_code": "000601",
+    "cas_number": "00067-56-1",
+    "canonical_name": "甲醇",
+    "english_name": "Methanol",
+    "formula": "CH3OH",
+    "purity_grade": "LC-MS",
+    "purity_pct": 99.99,
+    "hazmat_tier": "FLAMMABLE",
+    "pack_volume_ml": 2500,
+    "stock_bottles": 15,
+    "aliases": [
+      "MeOH",
+      "木精",
+      "质谱纯甲醇"
+    ],
+    "historical_pos": 2
+  },
+  {
+    "sku_code": "000778",
+    "cas_number": "00108-88-3",
+    "canonical_name": "甲苯",
+    "english_name": "Toluene",
+    "formula": "C7H8",
+    "purity_grade": "AR",
+    "purity_pct": 99.5,
+    "hazmat_tier": "PRECURSOR_CAT3",
+    "pack_volume_ml": 500,
+    "stock_bottles": 14,
+    "aliases": [
+      "甲基苯",
+      "PhMe",
+      "Tol"
+    ],
+    "historical_pos": 3
+  },
+  {
+    "sku_code": "000845",
+    "cas_number": "07647-01-0",
+    "canonical_name": "盐酸",
+    "english_name": "Hydrochloric Acid",
+    "formula": "HCl",
+    "purity_grade": "AR",
+    "purity_pct": 37.0,
+    "hazmat_tier": "PRECURSOR_CAT3",
+    "pack_volume_ml": 500,
+    "stock_bottles": 20,
+    "aliases": [
+      "浓盐酸",
+      "HCl",
+      "氢氯酸"
+    ],
+    "historical_pos": 1
+  },
+  {
+    "sku_code": "000902",
+    "cas_number": "00143-33-9",
+    "canonical_name": "氰化钠",
+    "english_name": "Sodium Cyanide",
+    "formula": "NaCN",
+    "purity_grade": "AR",
+    "purity_pct": 98.0,
+    "hazmat_tier": "HIGHLY_TOXIC",
+    "pack_volume_ml": 100,
+    "stock_bottles": 2,
+    "aliases": [
+      "山奈",
+      "NaCN"
+    ],
+    "historical_pos": 7
+  }
+]

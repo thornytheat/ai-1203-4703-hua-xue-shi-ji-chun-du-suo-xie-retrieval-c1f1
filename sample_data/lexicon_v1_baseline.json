@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "author": "center_admin",
+  "note": "测试中心春季耗材俗名缩写基线词典",
+  "entries": [
+    {
+      "source": "酒精",
+      "target": "无水乙醇",
+      "relation": "SYNONYM",
+      "weight": 0.94
+    },
+    {
+      "source": "无水乙醇",
+      "target": "EtOH",
+      "relation": "ABBREV",
+      "weight": 0.96
+    },
+    {
+      "source": "EtOH",
+      "target": "00064-17-5",
+      "relation": "CAS_LINK",
+      "weight": 0.99
+    },
+    {
+      "source": "木精",
+      "target": "MeOH",
+      "relation": "ABBREV",
+      "weight": 0.92
+    },
+    {
+      "source": "MeOH",
+      "target": "00067-56-1",
+      "relation": "CAS_LINK",
+      "weight": 0.99
+    },
+    {
+      "source": "甲基氰",
+      "target": "ACN",
+      "relation": "ABBREV",
+      "weight": 0.95
+    },
+    {
+      "source": "ACN",
+      "target": "MeCN",
+      "relation": "SYNONYM",
+      "weight": 0.97
+    },
+    {
+      "source": "MeCN",
+      "target": "00075-05-8",
+      "relation": "CAS_LINK",
+      "weight": 0.99
+    },
+    {
+      "source": "二甲基酮",
+      "target": "ACE",
+      "relation": "ABBREV",
+      "weight": 0.93
+    },
+    {
+      "source": "ACE",
+      "target": "00067-64-1",
+      "relation": "CAS_LINK",
+      "weight": 0.98
+    },
+    {
+      "source": "浓硫酸",
+      "target": "H2SO4",
+      "relation": "FORMULA",
+      "weight": 0.96
+    },
+    {
+      "source": "H2SO4",
+      "target": "07664-93-9",
+      "relation": "CAS_LINK",
+      "weight": 0.99
+    },
+    {
+      "source": "硝镪水",
+      "target": "HNO3",
+      "relation": "FORMULA",
+      "weight": 0.91
+    },
+    {
+      "source": "HNO3",
+      "target": "07697-37-2",
+      "relation": "CAS_LINK",
+      "weight": 0.99
+    },
+    {
+      "source": "PhMe",
+      "target": "00108-88-3",
+      "relation": "CAS_LINK",
+      "weight": 0.97
+    },
+    {
+      "source": "分析纯",
+      "target": "AR",
+      "relation": "GRADE_ALIAS",
+      "weight": 0.98
+    },
+    {
+      "source": "优级纯",
+      "target": "GR",
+      "relation": "GRADE_ALIAS",
+      "weight": 0.98
+    },
+    {
+      "source": "色谱纯",
+      "target": "HPLC",
+      "relation": "GRADE_ALIAS",
+      "weight": 0.98
+    },
+    {
+      "source": "质谱纯",
+      "target": "LC-MS",
+      "relation": "GRADE_ALIAS",
+      "weight": 0.98
+    },
+    {
+      "source": "化学纯",
+      "target": "CP",
+      "relation": "GRADE_ALIAS",
+      "weight": 0.96
+    }
+  ]
+}

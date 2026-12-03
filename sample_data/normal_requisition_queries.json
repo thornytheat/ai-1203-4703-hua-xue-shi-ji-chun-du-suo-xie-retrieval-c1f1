@@ -1,0 +1,26 @@
+[
+  {
+    "request_id": "REQ-2026-0001",
+    "applicant_id": "U-CHEM-102",
+    "applicant_role": "L2_LAB_STAFF",
+    "query_text": "申领 酒精（分析纯） 00064-17-5 500mL",
+    "requested_volume_ml": 500,
+    "required_grade": "AR"
+  },
+  {
+    "request_id": "REQ-2026-0002",
+    "applicant_id": "U-INST-209",
+    "applicant_role": "L3_PI",
+    "query_text": "Ｈ₂ＳＯ₄ 优级纯 07664-93-9",
+    "requested_volume_ml": 500,
+    "required_grade": "GR"
+  },
+  {
+    "request_id": "REQ-2026-0003",
+    "applicant_id": "U-HPLC-088",
+    "applicant_role": "L2_LAB_STAFF",
+    "query_text": "色谱纯 甲基氰 ACN 4000mL",
+    "requested_volume_ml": 2000,
+    "required_grade": "HPLC"
+  }
+]

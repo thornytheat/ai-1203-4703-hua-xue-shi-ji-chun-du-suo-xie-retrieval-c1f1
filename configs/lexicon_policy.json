@@ -1,0 +1,57 @@
+{
+  "policy_id": "lab-hazmat-2026-r1",
+  "default_max_alias_hops": 4,
+  "purity_hierarchy": {
+    "LC-MS": 6,
+    "HPLC": 5,
+    "GR": 4,
+    "ACS": 4,
+    "AR": 3,
+    "CP": 2,
+    "LR": 1,
+    "TECH": 0
+  },
+  "role_clearance_rank": {
+    "L1_STUDENT": 1,
+    "L2_LAB_STAFF": 2,
+    "L3_PI": 3,
+    "L4_SAFETY_OFFICER": 4
+  },
+  "hazmat_tiers": {
+    "NONE": {
+      "min_clearance": 1,
+      "max_volume_ml": 50000,
+      "requires_dual_approval": false
+    },
+    "CORROSIVE": {
+      "min_clearance": 1,
+      "max_volume_ml": 2500,
+      "requires_dual_approval": false
+    },
+    "FLAMMABLE": {
+      "min_clearance": 1,
+      "max_volume_ml": 5000,
+      "requires_dual_approval": false
+    },
+    "PRECURSOR_CAT3": {
+      "min_clearance": 2,
+      "max_volume_ml": 1000,
+      "requires_dual_approval": true
+    },
+    "PRECURSOR_CAT2": {
+      "min_clearance": 3,
+      "max_volume_ml": 500,
+      "requires_dual_approval": true
+    },
+    "EXPLOSIVE_PRECURSOR": {
+      "min_clearance": 3,
+      "max_volume_ml": 500,
+      "requires_dual_approval": true
+    },
+    "HIGHLY_TOXIC": {
+      "min_clearance": 4,
+      "max_volume_ml": 100,
+      "requires_dual_approval": true
+    }
+  }
+}

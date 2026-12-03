@@ -1,0 +1,19 @@
+services:
+  reagent-synonym-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${REAGENT_HTTP_PORT:-18322}:18322"
+    environment:
+      REAGENT_HTTP_HOST: "0.0.0.0"
+      REAGENT_HTTP_PORT: "18322"
+      REAGENT_DATA_DIR: "/app/data"
+      REAGENT_DB_PATH: "/app/data/reagent_synonym.sqlite"
+      REAGENT_CONFIG_DIR: "/app/configs"
+    volumes:
+      - reagent_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  reagent_data:
