@@ -22,6 +22,7 @@ from .reagent_lexicon import (
 )
 from .reagent_store import ReagentSQLiteStore
 from .requisition_journal import RequisitionAuditRecord, RequisitionJournalService
+from .review_calibration import CalibrationVersion, ReviewCalibrationService, ReviewRecordResult
 from .settings import ReagentRuntimeSettings, load_runtime_settings
 
 
@@ -43,6 +44,15 @@ class ReagentSearchPipeline:
         )
         self.calibrator = GradeCalibratorService(
             CalibrationConfig.from_dict(self.settings.calibration_rules)
+        )
+        review_cfg = self.settings.calibration_rules.get("review_calibration") or {}
+        self.reviews = ReviewCalibrationService(
+            store=self.store,
+            min_scope_samples=int(review_cfg.get("min_scope_samples", 4)),
+            min_scope_positives=int(review_cfg.get("min_scope_positives", 1)),
+            min_scope_negatives=int(review_cfg.get("min_scope_negatives", 1)),
+            domain_support_floor=float(review_cfg.get("domain_support_floor", 0.10)),
+            borrowed_confidence_cap=float(review_cfg.get("borrowed_confidence_cap", 0.90)),
         )
         self.journal = RequisitionJournalService(
             store=self.store,
@@ -125,11 +135,18 @@ class ReagentSearchPipeline:
         safety_training_valid: bool = True,
         top_k: int | None = None,
         lexicon_version: int | None = None,
+        calibration_version: int | None = None,
     ) -> RequisitionAuditRecord:
         """Execute single reagent search end-to-end and persist full audit lineage."""
         snapshot = self.lexicon.get_revision(version=lexicon_version)
         if snapshot is None:
             raise RuntimeError("Active reagent lexicon is empty; publish or seed a revision first")
+
+        active_calibration = (
+            self.reviews.get_version(calibration_version)
+            if calibration_version is not None
+            else self.reviews.active_version()
+        )
 
         norm = self.normalizer.normalize_query(query_text)
         expansion = self.alias_graph.expand_terms(
@@ -183,6 +200,8 @@ class ReagentSearchPipeline:
         calibration = self.calibrator.calibrate_and_rank(
             allowed_candidates,
             hazmat_summary=hazmat_summary,
+            calibration_version=active_calibration,
+            scope_decider=self.reviews.adjudicate_scope,
         )
         return self.journal.record_requisition(
             request_id=request_id,
@@ -208,9 +227,105 @@ class ReagentSearchPipeline:
                 safety_training_valid=bool(item.get("safety_training_valid", True)),
                 top_k=item.get("top_k"),
                 lexicon_version=item.get("lexicon_version"),
+                calibration_version=item.get("calibration_version"),
             )
             results.append(rec)
         return results
+
+    # ------------------------------------------------------------------
+    # Warehouse review -> calibration feedback loop
+    # ------------------------------------------------------------------
+    def record_warehouse_review(
+        self,
+        journal_id: str,
+        sku_code: str,
+        verdict: str,
+        reviewer: str,
+        note: str = "",
+        review_id: str = "",
+    ) -> ReviewRecordResult:
+        """Attach a warehouse verification verdict to a previously journaled query result."""
+        record = self.journal.get_record(journal_id)
+        if record is None:
+            raise KeyError(f"Unknown journal_id: {journal_id}")
+        return self.reviews.record_review(
+            audit_record=record,
+            sku_code=sku_code,
+            verdict=verdict,
+            reviewer=reviewer,
+            note=note,
+            review_id=review_id,
+        )
+
+    def withdraw_warehouse_review(self, review_id: str, reason: str = "") -> dict[str, Any]:
+        """Withdraw a review sample so it no longer contributes to any calibration fit."""
+        sample = self.reviews.withdraw_review(review_id, reason=reason)
+        return sample.to_dict()
+
+    def compute_calibration_fit(self, author: str = "", note: str = "") -> dict[str, Any]:
+        """Compute an unpublished fit snapshot (remaining ACTIVE samples only)."""
+        pending = self.reviews.compute_pending_fit(author=author, note=note)
+        return {
+            "base_sample_revision": pending.base_sample_revision,
+            "base_active_version": pending.base_active_version,
+            "sample_count": pending.sample_count,
+            "scopes": [scope.to_dict() for scope in pending.scopes],
+        }
+
+    def publish_calibration_fit(
+        self,
+        base_sample_revision: int,
+        base_active_version: int,
+        author: str = "",
+        note: str = "",
+    ) -> CalibrationVersion:
+        """Refit from the pinned sample revision and publish, or fail on concurrent change."""
+        from .review_calibration import ConcurrentCalibrationError, PendingCalibrationFit
+
+        ledger = self.store.get_calibration_ledger()
+        if int(ledger["sample_revision"]) != int(base_sample_revision):
+            raise ConcurrentCalibrationError(
+                expected_sample_revision=int(base_sample_revision),
+                actual_sample_revision=int(ledger["sample_revision"]),
+            )
+        active_samples = self.reviews.list_samples("ACTIVE")
+        scopes = self.reviews.fit_scopes_from(active_samples)
+        pending = PendingCalibrationFit(
+            base_sample_revision=int(base_sample_revision),
+            base_active_version=int(base_active_version),
+            sample_count=len(active_samples),
+            author=author.strip() or "calibration_service",
+            note=note,
+            scopes=tuple(scopes),
+        )
+        return self.reviews.publish_fit(pending)
+
+    def replay_journaled_query(self, journal_id: str) -> dict[str, Any]:
+        """Reproduce the exact scores and calibration version recorded at query time.
+
+        Replay reads the immutable journal payload rather than recomputing, so later
+        lexicon/calibration publications cannot rewrite historical confidence numbers.
+        """
+        record = self.journal.get_record(journal_id)
+        if record is None:
+            raise KeyError(f"Unknown journal_id: {journal_id}")
+        version_present = (
+            self.reviews.get_version(record.calibration_version) is not None
+            if record.calibration_version
+            else True
+        )
+        return {
+            "journal_id": record.journal_id,
+            "request_id": record.request_id,
+            "raw_query": record.raw_query,
+            "lexicon_version": record.lexicon_version,
+            "calibration_version": record.calibration_version,
+            "calibration_version_available": version_present,
+            "ood_rejected": record.ood_rejected,
+            "top_sku": record.top_sku,
+            "created_at": record.created_at,
+            "ranked_candidates": record.ranked_candidates,
+        }
 
     def status_overview(self) -> dict[str, Any]:
         return {

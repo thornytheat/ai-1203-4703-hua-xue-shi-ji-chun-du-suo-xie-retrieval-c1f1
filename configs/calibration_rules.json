@@ -10,5 +10,12 @@
   "ood_energy_threshold": 0.42,
   "min_coverage_for_in_domain": 0.18,
   "hop_decay_base": 0.84,
-  "top_k_default": 8
+  "top_k_default": 8,
+  "review_calibration": {
+    "min_scope_samples": 4,
+    "min_scope_positives": 1,
+    "min_scope_negatives": 1,
+    "domain_support_floor": 0.10,
+    "borrowed_confidence_cap": 0.90
+  }
 }

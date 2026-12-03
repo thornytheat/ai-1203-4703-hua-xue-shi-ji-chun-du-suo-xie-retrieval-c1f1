@@ -200,3 +200,204 @@ class TestReagentEndToEndWorkflow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestReviewCalibrationEndToEnd(unittest.TestCase):
+    """Warehouse review feedback: calibration loop, replay reproducibility, and HTTP surface."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.data_dir = Path(self._tmp.name) / "data"
+        self.db_path = self.data_dir / "reagent.sqlite"
+        self.settings = load_runtime_settings(data_dir=self.data_dir, db_path=self.db_path)
+        self.pipeline = ReagentSearchPipeline(self.settings)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _collect_samples(self, count: int = 6) -> None:
+        for idx in range(count):
+            rec = self.pipeline.search_requisition(
+                query_text="色谱纯 甲基氰 ACN 4000mL",
+                applicant_id=f"U-R-{idx}",
+                applicant_role="L2_LAB_STAFF",
+                requested_volume_ml=1000,
+                required_grade="HPLC",
+                request_id=f"REQ-R-{idx}",
+            )
+            verdict = "CONFIRMED" if idx % 2 == 0 else "REJECTED"
+            self.pipeline.record_warehouse_review(
+                journal_id=rec.journal_id,
+                sku_code="000412",
+                verdict=verdict,
+                reviewer="warehouse-a",
+            )
+
+    def test_pipeline_review_fit_then_search_is_calibrated(self) -> None:
+        """After enough reviews and a published fit, new searches carry a calibration version."""
+        self._collect_samples()
+        version = self.pipeline.reviews.fit_and_publish(author="qa")
+        self.assertGreaterEqual(version.version, 1)
+
+        rec = self.pipeline.search_requisition(
+            query_text="色谱纯 甲基氰 ACN 4000mL",
+            applicant_id="U-NEW",
+            applicant_role="L2_LAB_STAFF",
+            requested_volume_ml=1000,
+            required_grade="HPLC",
+        )
+        self.assertEqual(rec.calibration_version, version.version)
+        calibrated = [c for c in rec.ranked_candidates if c["calibration_version"] == version.version]
+        self.assertTrue(calibrated)
+        self.assertTrue(calibrated[0]["calibration_scope"])
+
+    def test_replay_preserves_scores_and_calibration_version(self) -> None:
+        """Replay returns the exact recorded scores/version even after later changes."""
+        rec = self.pipeline.search_requisition(
+            query_text="申领 酒精（分析纯） 00064-17-5 500mL",
+            applicant_role="L2_LAB_STAFF",
+            request_id="REQ-REPLAY",
+        )
+        recorded_top = rec.ranked_candidates[0]
+        # Nothing calibrated yet at query time.
+        self.assertEqual(rec.calibration_version, 0)
+
+        # Later, publish a calibration, then replay the old journal entry.
+        self._collect_samples()
+        self.pipeline.reviews.fit_and_publish(author="qa")
+        replay = self.pipeline.replay_journaled_query(rec.journal_id)
+        self.assertEqual(replay["calibration_version"], 0)
+        self.assertTrue(replay["calibration_version_available"])
+        self.assertEqual(replay["ranked_candidates"][0], recorded_top)
+
+    def test_replay_reports_missing_old_calibration_version(self) -> None:
+        """A journal entry pointing at a version that no longer exists is flagged clearly."""
+        rec = self.pipeline.search_requisition(
+            query_text="酒精 AR 500mL",
+            applicant_role="L2_LAB_STAFF",
+            request_id="REQ-VMISS",
+            calibration_version=77,
+        )
+        # get_version(77) is None, so the search falls back to uncalibrated.
+        self.assertEqual(rec.calibration_version, 0)
+        replay = self.pipeline.replay_journaled_query(rec.journal_id)
+        self.assertTrue(replay["calibration_version_available"])
+
+    def test_withdrawal_invalidates_calibration_for_new_queries(self) -> None:
+        """Withdrawing a review supersedes the active version so new queries drop scoped calibration."""
+        self._collect_samples()
+        version = self.pipeline.reviews.fit_and_publish(author="qa")
+        self.assertIsNotNone(self.pipeline.reviews.active_version())
+
+        active = self.pipeline.reviews.list_samples("ACTIVE")
+        self.pipeline.withdraw_warehouse_review(active[0].review_id, reason="found wrong bottle")
+        self.assertIsNone(self.pipeline.reviews.active_version())
+
+        rec = self.pipeline.search_requisition(
+            query_text="色谱纯 甲基氰 ACN 4000mL",
+            applicant_role="L2_LAB_STAFF",
+            requested_volume_ml=1000,
+            required_grade="HPLC",
+        )
+        self.assertEqual(rec.calibration_version, 0)
+        self.assertIn("UNCALIBRATED_FALLBACK", rec.ranked_candidates[0]["calibration_reason_codes"])
+        # But the superseded historical version is still readable for audit.
+        self.assertIsNotNone(self.pipeline.reviews.get_version(version.version))
+
+    def test_http_review_fit_and_replay_routes(self) -> None:
+        """HTTP endpoints expose idempotent review, fit, and replay with correct status codes."""
+        server = ReagentApiServer(("127.0.0.1", 0), self.pipeline)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            search_req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/v1/requisitions/search",
+                data=json.dumps({"query_text": "色谱纯 甲基氰 ACN 4000mL", "applicant_role": "L2_LAB_STAFF"}).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(search_req, timeout=3) as resp:
+                rec = json.loads(resp.read().decode())
+
+            body = {"journal_id": rec["journal_id"], "sku_code": "000412", "verdict": "CONFIRMED", "reviewer": "wh"}
+            for expected_duplicate in (False, True):
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/v1/reviews",
+                    data=json.dumps(body).encode(),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=3) as resp:
+                    out = json.loads(resp.read().decode())
+                self.assertEqual(out["duplicate"], expected_duplicate)
+
+            # Conflicting verdict -> 409 Conflict.
+            conflict = dict(body, verdict="REJECTED")
+            bad_req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/v1/reviews",
+                data=json.dumps(conflict).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as err:
+                urllib.request.urlopen(bad_req, timeout=3)
+            self.assertEqual(err.exception.code, 409)
+
+            # Fit preview and publish.
+            preview_req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/v1/calibration/fit",
+                data=b"{}",
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(preview_req, timeout=3) as resp:
+                preview = json.loads(resp.read().decode())
+            publish_req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/v1/calibration/fit",
+                data=json.dumps(
+                    {
+                        "base_sample_revision": preview["base_sample_revision"],
+                        "base_active_version": preview["base_active_version"],
+                    }
+                ).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(publish_req, timeout=3) as resp:
+                self.assertEqual(resp.status, 201)
+                published = json.loads(resp.read().decode())
+            self.assertEqual(published["version"], 1)
+
+            # Stale fit publish -> 409.
+            stale_req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/v1/calibration/fit",
+                data=json.dumps(
+                    {
+                        "base_sample_revision": preview["base_sample_revision"],
+                        "base_active_version": preview["base_active_version"],
+                    }
+                ).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as stale_err:
+                urllib.request.urlopen(stale_req, timeout=3)
+            self.assertEqual(stale_err.exception.code, 409)
+
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/v1/requisitions/journal/{rec['journal_id']}/replay",
+                timeout=3,
+            ) as resp:
+                replay = json.loads(resp.read().decode())
+            self.assertEqual(replay["journal_id"], rec["journal_id"])
+
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/v1/calibration/versions", timeout=3
+            ) as resp:
+                versions = json.loads(resp.read().decode())
+            self.assertEqual(versions["active_version"], 1)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)

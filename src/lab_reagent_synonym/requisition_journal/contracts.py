@@ -27,6 +27,7 @@ class RequisitionAuditRecord:
     blocked_hazmat: list[dict[str, Any]] = field(default_factory=list)
     token_offsets: list[dict[str, Any]] = field(default_factory=list)
     created_at: str = ""
+    calibration_version: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -39,6 +40,7 @@ class RequisitionAuditRecord:
             "policy_hash": self.policy_hash,
             "config_digest": self.config_digest,
             "cache_key": self.cache_key,
+            "calibration_version": self.calibration_version,
             "ood_rejected": self.ood_rejected,
             "ood_reason": self.ood_reason,
             "top_sku": self.top_sku,
@@ -59,12 +61,14 @@ class SnapshotExportManifest:
     latest_lexicon_version: int
     checksum_sha256: str
     exported_at: str
+    latest_calibration_version: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "snapshot_path": self.snapshot_path,
             "record_count": self.record_count,
             "latest_lexicon_version": self.latest_lexicon_version,
+            "latest_calibration_version": self.latest_calibration_version,
             "checksum_sha256": self.checksum_sha256,
             "exported_at": self.exported_at,
         }

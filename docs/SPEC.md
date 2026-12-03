@@ -33,8 +33,22 @@
    - `calibrated_confidence = sigmoid(raw_logit / T)`，验证集上可通过 `fit_temperature_scalar` 最小化二元 NLL 寻找最优温度 `T` 以降低 ECE；
    - 域内能量 `ood_energy = min(1, 0.50 * max_coverage + 0.30 * max_cas_exact + 0.20 * min(1, top_blended))`；无 CAS 精确命中且能量或覆盖度低于阈值时返回 `ood_rejected = True` 与明确原因码。
 
-## 4. 持久化与原子导出
+## 4. 仓储复核样本与校准版本
+
+1. **复核样本绑定原始评分**：仓储对候选货号给出 `CONFIRMED`/`REJECTED` 复核结论时，样本从申领账本中已落盘的 `raw_logit` 取值，而非事后重算，保证复核所看到的分数与拟合所用样本一致。
+2. **幂等去重**：同一 `(journal_id, sku_code)` 的重试复核，若结论相同则返回原样本（`duplicate=true`）且样本账本修订号只递增一次；结论不同则拒绝并抛出 `ReviewConflictError`（HTTP `409`），必须先撤回再用新结论复议。
+3. **撤回与并发拟合隔离**：
+   - 撤回将样本置为 `WITHDRAWN` 并递增 `sample_revision`，之后任何拟合只使用 `ACTIVE` 样本；
+   - 拟合分两步：`compute_pending_fit` 以 `(sample_revision, active_version)` 快照计算候选温度，`publish_fit` 在同一 `BEGIN IMMEDIATE` 事务内复核二者；样本账本已变动抛 `ConcurrentCalibrationError`，已有新校准版本先发布抛 `CalibrationVersionConflictError`（均 HTTP `409`）；
+   - 撤回同时把此前已发布的校准版本标记 `superseded`，**新查询**不再使用含撤回样本的版本，**但该版本仍可按版本号读取**用于回查。
+4. **作用域裁定（按剩余样本的适用范围）**：校准版本按 `sku > cas > hazmat_tier > global` 分层拟合温度，并记录每层样本数、正/负例数、CAS 与危化等级构成。新查询按由窄到宽逐层裁定：
+   - 某层样本数 ≥ `min_scope_samples` 且正、负例均不少于 1 且（借用更宽层时）目标 CAS 在该层样本占比 ≥ `domain_support_floor`，才采用该层温度；
+   - 借用更宽层（`cas` 及以上）会把置信度上限设为 `borrowed_confidence_cap`，避免用常见试剂的复核高估稀有试剂的置信度；
+   - 无任何可用层时返回 `calibrated=false` 与原因码（如 `SCOPE_UNDERSAMPLED:sku`、`BORROWED_DOMAIN_UNSUPPORTED`），检索结果保留原始置信度并以 `UNCALIBRATED_FALLBACK` 明确标注，绝不冒充已校准概率。
+
+## 5. 持久化与原子导出
 
 - SQLite 启用 `PRAGMA journal_mode=WAL` 与外键约束；
-- 申领账本记录绑定 `lexicon_version`、`policy_hash`、`config_digest` 与 `cache_key`；
-- JSON 快照通过同目录临时文件 `flush + fsync + os.replace` 原子替换，并附带 `checksum_sha256`。
+- 申领账本记录绑定 `lexicon_version`、`policy_hash`、`config_digest`、`cache_key` 与 `calibration_version`；
+- JSON 快照通过同目录临时文件 `flush + fsync + os.replace` 原子替换，并附带 `checksum_sha256`；
+- **回查可复现**：`replay` 直接读取申领账本中不可变的 `ranked_candidates` 与 `calibration_version`，不重新计算，故后续词典或校准升级不会改写历史分数；若历史版本已不存在，显式标记 `calibration_version_available=false`。

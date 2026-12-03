@@ -51,6 +51,10 @@ class CalibratedReagentRank:
     calibrated_confidence: float
     approval_level: str
     requires_dual_approval: bool
+    raw_logit: float = 0.0
+    calibration_version: int = 0
+    calibration_scope: str = ""
+    calibration_reason_codes: tuple[str, ...] = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -67,6 +71,10 @@ class CalibratedReagentRank:
             "calibrated_confidence": round(self.calibrated_confidence, 6),
             "approval_level": self.approval_level,
             "requires_dual_approval": self.requires_dual_approval,
+            "raw_logit": round(self.raw_logit, 6),
+            "calibration_version": self.calibration_version,
+            "calibration_scope": self.calibration_scope,
+            "calibration_reason_codes": list(self.calibration_reason_codes),
         }
 
 
@@ -79,6 +87,7 @@ class CalibrationOutcome:
     ood_energy: float = 0.0
     ood_reason: str = ""
     temperature_used: float = 1.0
+    calibration_version: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -86,5 +95,6 @@ class CalibrationOutcome:
             "ood_energy": round(self.ood_energy, 6),
             "ood_reason": self.ood_reason,
             "temperature_used": round(self.temperature_used, 6),
+            "calibration_version": self.calibration_version,
             "ranked_items": [item.to_dict() for item in self.ranked_items],
         }

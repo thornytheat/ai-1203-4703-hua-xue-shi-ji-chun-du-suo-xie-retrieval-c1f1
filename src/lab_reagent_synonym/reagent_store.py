@@ -152,12 +152,59 @@ class ReagentSQLiteStore:
                     created_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS review_samples (
+                    review_id TEXT PRIMARY KEY,
+                    journal_id TEXT NOT NULL,
+                    sku_code TEXT NOT NULL,
+                    cas_number TEXT NOT NULL,
+                    hazmat_tier TEXT NOT NULL,
+                    purity_grade TEXT NOT NULL,
+                    raw_logit REAL NOT NULL,
+                    verdict TEXT NOT NULL,
+                    reviewer TEXT NOT NULL,
+                    note TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL,
+                    sample_revision INTEGER NOT NULL,
+                    created_at TEXT NOT NULL,
+                    withdrawn_at TEXT NOT NULL DEFAULT '',
+                    withdrawn_revision INTEGER NOT NULL DEFAULT 0,
+                    withdraw_reason TEXT NOT NULL DEFAULT '',
+                    payload_json TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS calibration_versions (
+                    version INTEGER PRIMARY KEY,
+                    sample_revision INTEGER NOT NULL,
+                    sample_count INTEGER NOT NULL,
+                    author TEXT NOT NULL,
+                    note TEXT NOT NULL,
+                    digest TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    superseded INTEGER NOT NULL DEFAULT 0,
+                    payload_json TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS calibration_ledger (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    sample_revision INTEGER NOT NULL DEFAULT 0,
+                    active_version INTEGER NOT NULL DEFAULT 0
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_lexicon_edges_ver
                     ON lexicon_edges(version);
                 CREATE INDEX IF NOT EXISTS idx_catalog_cas
                     ON reagent_catalog(cas_number);
                 CREATE INDEX IF NOT EXISTS idx_journal_created
                     ON requisition_journal(created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_review_samples_journal
+                    ON review_samples(journal_id, sku_code);
+                CREATE INDEX IF NOT EXISTS idx_review_samples_status
+                    ON review_samples(status);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_review_samples_active_candidate
+                    ON review_samples(journal_id, sku_code) WHERE status = 'ACTIVE';
+
+                INSERT OR IGNORE INTO calibration_ledger (id, sample_revision, active_version)
+                    VALUES (1, 0, 0);
                 """
                 )
             finally:
@@ -366,3 +413,268 @@ class ReagentSQLiteStore:
                 record["payload"] = json.loads(record.pop("payload_json"))
                 records.append(record)
             return records
+
+    # ------------------------------------------------------------------
+    # Warehouse review sample ledger + versioned calibration persistence
+    # ------------------------------------------------------------------
+
+    def get_calibration_ledger(self, conn: sqlite3.Connection | None = None) -> dict[str, int]:
+        """Read the sample ledger revision and active calibration version.
+
+        The ledger row is monotonic: ``sample_revision`` bumps on every accepted
+        review or withdrawal, forcing in-flight fits to notice concurrent edits.
+        """
+        if conn is not None:
+            row = conn.execute(
+                "SELECT sample_revision, active_version FROM calibration_ledger WHERE id = 1;"
+            ).fetchone()
+            return {
+                "sample_revision": int(row["sample_revision"]) if row else 0,
+                "active_version": int(row["active_version"]) if row else 0,
+            }
+        with self.readonly() as ro:
+            return self.get_calibration_ledger(ro)
+
+    def list_review_samples(
+        self,
+        status: str | None = None,
+        conn: sqlite3.Connection | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return review sample payloads, optionally filtered by ACTIVE/WITHDRAWN status."""
+        def _query(cursor: sqlite3.Connection) -> list[dict[str, Any]]:
+            if status is None:
+                rows = cursor.execute(
+                    "SELECT payload_json FROM review_samples ORDER BY created_at ASC, review_id ASC;"
+                ).fetchall()
+            else:
+                rows = cursor.execute(
+                    "SELECT payload_json FROM review_samples WHERE status = ?"
+                    " ORDER BY created_at ASC, review_id ASC;",
+                    (status,),
+                ).fetchall()
+            return [json.loads(row["payload_json"]) for row in rows]
+
+        if conn is not None:
+            return _query(conn)
+        with self.readonly() as ro:
+            return _query(ro)
+
+    def get_review_sample_by_candidate(
+        self,
+        journal_id: str,
+        sku_code: str,
+    ) -> dict[str, Any] | None:
+        """Fetch the active review for a (journal query, candidate SKU) pair, if any."""
+        with self.readonly() as conn:
+            row = conn.execute(
+                "SELECT payload_json FROM review_samples"
+                " WHERE journal_id = ? AND sku_code = ? AND status = 'ACTIVE';",
+                (journal_id, sku_code),
+            ).fetchone()
+            return json.loads(row["payload_json"]) if row else None
+
+    def get_review_sample(self, review_id: str) -> dict[str, Any] | None:
+        with self.readonly() as conn:
+            row = conn.execute(
+                "SELECT payload_json FROM review_samples WHERE review_id = ?;",
+                (review_id,),
+            ).fetchone()
+            return json.loads(row["payload_json"]) if row else None
+
+    def insert_review_sample(self, payload: dict[str, Any]) -> int:
+        """Persist a review sample and bump the ledger revision atomically."""
+        with self.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO review_samples (
+                    review_id, journal_id, sku_code, cas_number, hazmat_tier,
+                    purity_grade, raw_logit, verdict, reviewer, note, status,
+                    sample_revision, created_at, withdrawn_at, withdrawn_revision,
+                    withdraw_reason, payload_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    payload["review_id"],
+                    payload["journal_id"],
+                    payload["sku_code"],
+                    payload["cas_number"],
+                    payload["hazmat_tier"],
+                    payload["purity_grade"],
+                    float(payload["raw_logit"]),
+                    payload["verdict"],
+                    payload["reviewer"],
+                    payload.get("note", ""),
+                    payload["status"],
+                    int(payload["sample_revision"]),
+                    payload["created_at"],
+                    payload.get("withdrawn_at", ""),
+                    int(payload.get("withdrawn_revision") or 0),
+                    payload.get("withdraw_reason", ""),
+                    json.dumps(payload, ensure_ascii=False),
+                ),
+            )
+            lead = conn.execute(
+                "UPDATE calibration_ledger SET sample_revision = sample_revision + 1 WHERE id = 1;"
+            )
+            if lead.rowcount == 0:
+                conn.execute(
+                    "INSERT INTO calibration_ledger (id, sample_revision, active_version) VALUES (1, 1, 0);"
+                )
+            row = conn.execute(
+                "SELECT sample_revision FROM calibration_ledger WHERE id = 1;"
+            ).fetchone()
+            return int(row["sample_revision"])
+
+    def withdraw_review_sample(
+        self,
+        review_id: str,
+        withdrawn_at: str,
+        reason: str,
+        expected_status: str = "ACTIVE",
+    ) -> int | None:
+        """Mark an active review WITHDRAWN and bump the ledger revision.
+
+        Returns the new ledger revision, or ``None`` when no matching active
+        sample was found (already withdrawn or unknown).
+        """
+        with self.transaction() as conn:
+            row = conn.execute(
+                "SELECT review_id FROM review_samples WHERE review_id = ? AND status = ?;",
+                (review_id, expected_status),
+            ).fetchone()
+            if row is None:
+                return None
+            current = conn.execute(
+                "SELECT sample_revision FROM calibration_ledger WHERE id = 1;"
+            ).fetchone()
+            next_rev = (int(current["sample_revision"]) if current else 0) + 1
+            conn.execute(
+                """
+                UPDATE review_samples
+                SET status = 'WITHDRAWN', withdrawn_at = ?, withdrawn_revision = ?,
+                    withdraw_reason = ?, payload_json = json_set(payload_json,
+                        '$.status', 'WITHDRAWN', '$.withdrawn_at', ?,
+                        '$.withdrawn_revision', ?, '$.withdraw_reason', ?)
+                WHERE review_id = ?;
+                """,
+                (
+                    withdrawn_at,
+                    next_rev,
+                    reason,
+                    withdrawn_at,
+                    next_rev,
+                    reason,
+                    review_id,
+                ),
+            )
+            conn.execute(
+                "UPDATE calibration_ledger SET sample_revision = ? WHERE id = 1;",
+                (next_rev,),
+            )
+            # Any published calibration computed against a sample set that no longer
+            # exists must stop serving new queries. It stays readable for replay.
+            conn.execute(
+                "UPDATE calibration_versions SET superseded = 1 WHERE superseded = 0;"
+            )
+            return next_rev
+
+    def set_active_calibration_version(
+        self,
+        expected_version: int,
+        next_version: int,
+    ) -> bool:
+        """Advance the active calibration pointer only from the expected version."""
+        with self.transaction() as conn:
+            row = conn.execute(
+                "SELECT active_version FROM calibration_ledger WHERE id = 1;"
+            ).fetchone()
+            actual = int(row["active_version"]) if row else 0
+            if actual != expected_version:
+                return False
+            conn.execute(
+                "UPDATE calibration_ledger SET active_version = ? WHERE id = 1;",
+                (next_version,),
+            )
+            return True
+
+    def insert_calibration_version(
+        self, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Atomically insert a calibration version, verify sample revision, and advance the pointer."""
+        with self.transaction() as conn:
+            row = conn.execute(
+                "SELECT sample_revision, active_version FROM calibration_ledger WHERE id = 1;"
+            ).fetchone()
+            sample_revision = int(row["sample_revision"]) if row else 0
+            active_version = int(row["active_version"]) if row else 0
+
+            base_sample_revision = int(payload["base_sample_revision"])
+            if sample_revision != base_sample_revision:
+                return {
+                    "stale": True,
+                    "sample_revision": sample_revision,
+                    "active_version": active_version,
+                }
+            expected_version = int(payload["expected_active_version"])
+            if active_version != expected_version:
+                return {
+                    "stale": False,
+                    "version_conflict": True,
+                    "sample_revision": sample_revision,
+                    "active_version": active_version,
+                }
+
+            next_version = active_version + 1
+            stored = dict(payload["version"])
+            stored["version"] = next_version
+            conn.execute(
+                """
+                INSERT INTO calibration_versions (
+                    version, sample_revision, sample_count, author, note, digest,
+                    created_at, superseded, payload_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?);
+                """,
+                (
+                    next_version,
+                    int(payload["base_sample_revision"]),
+                    int(stored["sample_count"]),
+                    str(stored["author"]),
+                    str(stored["note"]),
+                    str(stored["digest"]),
+                    str(stored["created_at"]),
+                    json.dumps(stored, ensure_ascii=False),
+                ),
+            )
+            conn.execute(
+                "UPDATE calibration_ledger SET active_version = ? WHERE id = 1;",
+                (next_version,),
+            )
+            return {"stale": False, "version_conflict": False, "version": stored}
+
+    def fetch_calibration_version(self, version: int | None = None) -> dict[str, Any] | None:
+        """Fetch a calibration version payload.
+
+        ``None`` selects the active version only if it has not been superseded by a
+        subsequent withdrawal (superseded versions stay readable for journal replay).
+        """
+        with self.readonly() as conn:
+            if version is None:
+                row = conn.execute(
+                    "SELECT payload_json FROM calibration_versions cv"
+                    " WHERE cv.version = (SELECT active_version FROM calibration_ledger WHERE id = 1)"
+                    " AND cv.superseded = 0;"
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT payload_json FROM calibration_versions WHERE version = ?;",
+                    (version,),
+                ).fetchone()
+            return json.loads(row["payload_json"]) if row else None
+
+    def is_calibration_superseded(self, version: int) -> bool:
+        with self.readonly() as conn:
+            row = conn.execute(
+                "SELECT superseded FROM calibration_versions WHERE version = ?;",
+                (version,),
+            ).fetchone()
+            return bool(row["superseded"]) if row else False

@@ -57,6 +57,7 @@ class RequisitionJournalService:
             blocked_hazmat=[blk.to_dict() for blk in hazmat_summary.blocked_decisions],
             token_offsets=[tok.to_dict() for tok in normalization.tokens],
             created_at=created_at,
+            calibration_version=calibration.calibration_version,
         )
 
         self._store.save_journal_entry(
@@ -100,6 +101,7 @@ class RequisitionJournalService:
             blocked_hazmat=list(payload.get("blocked_hazmat", [])),
             token_offsets=list(payload.get("token_offsets", [])),
             created_at=str(payload.get("created_at", raw["created_at"])),
+            calibration_version=int(payload.get("calibration_version", 0)),
         )
 
     def list_recent(self, limit: int = 25) -> list[dict[str, Any]]:
@@ -116,6 +118,7 @@ class RequisitionJournalService:
                     "raw_query": row["raw_query"],
                     "lexicon_version": row["lexicon_version"],
                     "policy_hash": row["policy_hash"],
+                    "calibration_version": int(payload.get("calibration_version", 0)),
                     "ood_rejected": row["ood_rejected"],
                     "top_sku": row["top_sku"],
                     "candidate_count": len(payload.get("ranked_candidates", [])),
@@ -133,10 +136,12 @@ class RequisitionJournalService:
         """Write a crash-safe JSON snapshot via tempfile + os.replace and return manifest."""
         entries = self._store.list_journal_entries(limit=limit)
         latest_ver = self._store.get_active_lexicon_version()
+        latest_cal = int(self._store.get_calibration_ledger()["active_version"])
         exported_at = utc_now_iso()
         body = {
             "exported_at": exported_at,
             "latest_lexicon_version": latest_ver,
+            "latest_calibration_version": latest_cal,
             "record_count": len(entries),
             "records": [row["payload"] for row in entries],
         }
@@ -151,4 +156,5 @@ class RequisitionJournalService:
             latest_lexicon_version=latest_ver,
             checksum_sha256=checksum,
             exported_at=exported_at,
+            latest_calibration_version=latest_cal,
         )

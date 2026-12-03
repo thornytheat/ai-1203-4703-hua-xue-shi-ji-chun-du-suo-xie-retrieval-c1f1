@@ -12,6 +12,7 @@
 - **批不变多路匹配与危化管制门禁**：基于冻结语料统计量独立计算单条查询得分，确保 `batch=1` 与混长短拼批输出一致；按易制毒、易制爆、剧毒与申领人资质等级及申领量上限执行准入过滤。
 - **异构融合、温度校准与 OOD 拒识**：采用 RRF 与秩分位数融合消除通道量纲失衡，叠加位置逆倾向纠偏（IPS）、温度缩放置信度校准（降低 ECE）以及低能量域外查询拒识。
 - **申领追溯账本与原子快照**：每次查询落盘词典版本、管制策略哈希、展开路径与拦截明细，支持临时文件 `os.replace` 原子导出 JSON 快照。
+- **仓储复核驱动的作用域校准**：仓储对候选货号的复核结论落成校准样本（同结论重试幂等去重、异结论冲突），撤回与并发拟合通过样本修订号快照隔离；校准版本按 `sku>cas>hazmat_tier>global` 分层拟合温度，新查询按剩余样本的适用范围裁定是否可校准，稀有试剂借用常见试剂复核时压低置信上限，回查历史查询仍可复现当时的分数与校准版本。
 
 ## 快速启动
 
@@ -35,6 +36,13 @@ PYTHONPATH=src python3 -m lab_reagent_synonym.cli demo-dirty
 
 # 回读持久化申领账本并导出原子 JSON 快照
 PYTHONPATH=src python3 -m lab_reagent_synonym.cli inspect-journal --limit 10 --export-snapshot
+
+# 仓储复核 -> 校准闭环演示（复核幂等、撤回、拟合发布、回查复现）
+PYTHONPATH=src python3 -m lab_reagent_synonym.cli record-review --journal-id JRN-XXXX --sku-code 000412 --verdict CONFIRMED --reviewer warehouse
+PYTHONPATH=src python3 -m lab_reagent_synonym.cli withdraw-review --review-id RVW-XXXX --reason "错拿货号"
+PYTHONPATH=src python3 -m lab_reagent_synonym.cli fit-calibration --preview-only
+PYTHONPATH=src python3 -m lab_reagent_synonym.cli fit-calibration --author qa
+PYTHONPATH=src python3 -m lab_reagent_synonym.cli replay-journal --journal-id JRN-XXXX
 
 # 启动 HTTP API 服务（默认端口 18322）
 PYTHONPATH=src python3 -m lab_reagent_synonym.cli serve --host 0.0.0.0 --port 18322

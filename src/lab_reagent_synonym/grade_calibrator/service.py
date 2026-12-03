@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import math
-from typing import Iterable, Sequence
+from typing import Callable, Iterable, Sequence
 
 from ..catalog_matcher.contracts import MatchCandidate
 from ..hazmat_policy_filter.contracts import HazmatFilterSummary
+from ..review_calibration.contracts import (
+    CalibrationVersion,
+    ScopeCalibrationDecision,
+)
 from .contracts import CalibratedReagentRank, CalibrationConfig, CalibrationOutcome
 
 
@@ -123,8 +127,17 @@ class GradeCalibratorService:
         hazmat_summary: HazmatFilterSummary | None = None,
         override_temperature: float | None = None,
         enable_ips_debias: bool = True,
+        calibration_version: CalibrationVersion | None = None,
+        scope_decider: "Callable[[CalibrationVersion | None, str, str, str], ScopeCalibrationDecision] | None" = None,
     ) -> CalibrationOutcome:
-        """Fuse channels via RRF + rank quantile (TRAP-50), calibrate probs & reject OOD (TRAP-44)."""
+        """Fuse channels via RRF + rank quantile (TRAP-50), calibrate probs & reject OOD (TRAP-44).
+
+        When ``calibration_version``/``scope_decider`` are supplied, each candidate's
+        calibrated confidence uses the warehouse-review temperature of its narrowest
+        adequately-supported scope, and is capped for borrowed broader scopes. An
+        uncalibratable candidate falls back to raw confidence with explicit reason
+        codes instead of a silently over-confident number.
+        """
         cand_list = list(candidates)
         temp = max(0.25, float(override_temperature if override_temperature is not None else self._cfg.temperature))
         if not cand_list:
@@ -213,6 +226,32 @@ class GradeCalibratorService:
             )
             raw_logit = 5.4 * (0.50 * blended + 0.50 * evidence_strength - 0.38)
             cal_c = _sigmoid(raw_logit / temp)
+            calibration_scope = ""
+            calibration_codes: tuple[str, ...] = ()
+            calibration_version_no = 0
+            if scope_decider is not None:
+                scope_decision = scope_decider(
+                    calibration_version,
+                    cand.item.sku_code,
+                    cand.item.cas_number,
+                    cand.item.hazmat_tier,
+                )
+                calibration_codes = scope_decision.reason_codes
+                if scope_decision.calibrated:
+                    calibration_version_no = scope_decision.version
+                    calibration_scope = f"{scope_decision.scope_level}:{scope_decision.scope_key}"
+                    scoped_temp = max(0.25, float(scope_decision.temperature))
+                    cal_c = min(
+                        _sigmoid(raw_logit / scoped_temp),
+                        float(scope_decision.confidence_cap),
+                    )
+                else:
+                    # No adequately supported scope: expose raw confidence but label it
+                    # uncalibrated so callers never mistake it for a calibrated probability.
+                    cal_c = raw_c
+                    calibration_codes = tuple(
+                        code for code in scope_decision.reason_codes
+                    ) + ("UNCALIBRATED_FALLBACK",)
             decision = hazmat_summary.decision_for(cand.item.sku_code) if hazmat_summary else None
             ranked_output.append(
                 CalibratedReagentRank(
@@ -229,6 +268,10 @@ class GradeCalibratorService:
                     calibrated_confidence=cal_c,
                     approval_level=decision.approval_level if decision else "LAB_SELF_CHECK",
                     requires_dual_approval=decision.requires_dual_approval if decision else False,
+                    raw_logit=raw_logit,
+                    calibration_version=calibration_version_no,
+                    calibration_scope=calibration_scope,
+                    calibration_reason_codes=calibration_codes,
                 )
             )
 
@@ -238,4 +281,5 @@ class GradeCalibratorService:
             ood_energy=ood_energy,
             ood_reason="",
             temperature_used=temp,
+            calibration_version=int(calibration_version.version) if calibration_version else 0,
         )

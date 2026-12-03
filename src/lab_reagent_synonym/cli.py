@@ -12,6 +12,12 @@ from .http_api import serve_forever
 from .pipeline import ReagentSearchPipeline
 from .purity_alias_graph import AliasCycleError
 from .reagent_lexicon import StaleLexiconRevisionError
+from .review_calibration import (
+    CalibrationVersionConflictError,
+    ConcurrentCalibrationError,
+    ReviewConflictError,
+    ReviewNotFoundError,
+)
 from .settings import load_runtime_settings
 
 
@@ -57,6 +63,28 @@ def _build_parser() -> argparse.ArgumentParser:
     inspect_cmd.add_argument("--journal-id", default=None)
     inspect_cmd.add_argument("--limit", type=int, default=10)
     inspect_cmd.add_argument("--export-snapshot", action="store_true")
+
+    review_cmd = sub.add_parser("record-review", help="Record warehouse verdict for a journaled candidate")
+    review_cmd.add_argument("--journal-id", required=True)
+    review_cmd.add_argument("--sku-code", required=True)
+    review_cmd.add_argument("--verdict", required=True, choices=["CONFIRMED", "REJECTED"])
+    review_cmd.add_argument("--reviewer", default="warehouse")
+    review_cmd.add_argument("--note", default="")
+
+    withdraw_cmd = sub.add_parser("withdraw-review", help="Withdraw a review sample from future fits")
+    withdraw_cmd.add_argument("--review-id", required=True)
+    withdraw_cmd.add_argument("--reason", default="")
+
+    list_reviews_cmd = sub.add_parser("list-reviews", help="List review samples by status")
+    list_reviews_cmd.add_argument("--status", default=None, choices=["ACTIVE", "WITHDRAWN"])
+
+    fit_cmd = sub.add_parser("fit-calibration", help="Fit and publish a calibration version")
+    fit_cmd.add_argument("--author", default="calibration_service")
+    fit_cmd.add_argument("--note", default="")
+    fit_cmd.add_argument("--preview-only", action="store_true", help="Compute fit without publishing")
+
+    replay_cmd = sub.add_parser("replay-journal", help="Replay recorded scores and calibration version")
+    replay_cmd.add_argument("--journal-id", required=True)
 
     return parser
 
@@ -185,6 +213,58 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.export_snapshot:
             result["snapshot"] = pipeline.journal.export_atomic_snapshot().to_dict()
         _print_json(result)
+        return 0
+
+    if args.command == "record-review":
+        try:
+            result = pipeline.record_warehouse_review(
+                journal_id=args.journal_id,
+                sku_code=args.sku_code,
+                verdict=args.verdict,
+                reviewer=args.reviewer,
+                note=args.note,
+            )
+        except KeyError as exc:
+            _print_json({"error": "journal_not_found", "detail": str(exc)})
+            return 1
+        except ReviewConflictError as exc:
+            _print_json({"error": "review_verdict_conflict", "detail": str(exc)})
+            return 2
+        _print_json(result.to_dict())
+        return 0
+
+    if args.command == "withdraw-review":
+        try:
+            sample = pipeline.withdraw_warehouse_review(args.review_id, reason=args.reason)
+        except ReviewNotFoundError as exc:
+            _print_json({"error": "review_not_found", "detail": str(exc)})
+            return 1
+        _print_json(sample)
+        return 0
+
+    if args.command == "list-reviews":
+        samples = pipeline.reviews.list_samples(args.status)
+        _print_json({"count": len(samples), "samples": [item.to_dict() for item in samples]})
+        return 0
+
+    if args.command == "fit-calibration":
+        if args.preview_only:
+            _print_json(pipeline.compute_calibration_fit(author=args.author, note=args.note))
+            return 0
+        try:
+            version = pipeline.reviews.fit_and_publish(author=args.author, note=args.note)
+        except (ConcurrentCalibrationError, CalibrationVersionConflictError) as exc:
+            _print_json({"error": "concurrent_calibration", "detail": str(exc)})
+            return 2
+        _print_json(version.to_dict())
+        return 0
+
+    if args.command == "replay-journal":
+        try:
+            _print_json(pipeline.replay_journaled_query(args.journal_id))
+        except KeyError as exc:
+            _print_json({"error": "journal_not_found", "detail": str(exc)})
+            return 1
         return 0
 
     return 1
